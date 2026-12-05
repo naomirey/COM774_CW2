@@ -1,0 +1,40 @@
+
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Jupyter temporary files
+.ipynb_checkpoints/
+
+# Coursework datasets
+data/github_CICD_pipeline_failures.csv
+data/github_cicd_prepared.csv
+
+# Model artefacts
+models/*.joblib
+models/*.pkl
+
+# Credentials and environment variables
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Testing outputs
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Windows files
+Thumbs.db
+desktop.ini
+
+# VS Code local settings
+.vscode/
