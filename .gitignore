@@ -38,3 +38,10 @@ desktop.ini
 
 # VS Code local settings
 .vscode/
+
+# MLflow tracking data
+mlruns/
+mlflow.db
+mlflow.db-shm
+mlflow.db-wal
+mlartifacts/

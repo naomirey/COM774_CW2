@@ -13,6 +13,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+import mlflow
 
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
@@ -319,7 +320,7 @@ def train_model(X_train, y_train, X_validation, y_validation):
     print("\nBest validation threshold:", round(best_threshold, 4))
     print("Validation F1:", round(best_row["f1"], 4))
 
-    return model_pipeline, best_threshold
+    return model_pipeline, best_threshold, float(best_row["f1"])
 
 
 # --------------------------------------------------
@@ -348,26 +349,85 @@ def save_model(model_pipeline, threshold):
 # Main training workflow
 # --------------------------------------------------
 
+
 def main():
 
-    model_df = load_and_prepare_data()
+    # Configure SQLite as the MLflow tracking backend
+    mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
-    (
-        X_train,
-        y_train,
-        X_validation,
-        y_validation,
-        features
-    ) = split_data(model_df)
+    # Set up the MLflow experiment
+    mlflow.set_experiment("CI-CD-Failure-Prediction")
 
-    model_pipeline, threshold = train_model(
-        X_train,
-        y_train,
-        X_validation,
-        y_validation
-    )
+    with mlflow.start_run() as run:
 
-    save_model(model_pipeline, threshold)
+        print("MLflow run started:", run.info.run_id)
+
+        # Reconstruct the modelling dataset
+        model_df = load_and_prepare_data()
+
+        # Create chronological training and validation sets
+        (
+            X_train,
+            y_train,
+            X_validation,
+            y_validation,
+            features
+        ) = split_data(model_df)
+
+        # Record model configuration
+        mlflow.log_params({
+            "model_type": "DecisionTreeClassifier",
+            "max_depth": 20,
+            "min_samples_leaf": 10,
+            "class_weight": "balanced",
+            "random_state": 42,
+            "split_strategy": "chronological",
+            "training_records": len(X_train),
+            "validation_records": len(X_validation),
+            "feature_count": len(features)
+        })
+
+        # Train the model and optimise its threshold
+        (
+            model_pipeline,
+            threshold,
+            validation_f1
+        ) = train_model(
+            X_train,
+            y_train,
+            X_validation,
+            y_validation
+        )
+
+        # Save the production model
+        save_model(model_pipeline, threshold)
+
+        # Record the selected threshold
+        mlflow.log_param(
+            "selected_threshold",
+            threshold
+        )
+
+        # Record validation performance
+        mlflow.log_metric(
+            "validation_f1",
+            validation_f1
+        )
+
+        # Record the model artefact in MLflow
+        mlflow.log_artifact(
+            str(MODEL_PATH),
+            artifact_path="model"
+        )
+
+        print("\nMLflow logging completed.")
+        print("Validation F1:", round(validation_f1, 4))
+        print("Run ID:", run.info.run_id)
+
+
+if __name__ == "__main__":
+    main()
+
 
 
 if __name__ == "__main__":
