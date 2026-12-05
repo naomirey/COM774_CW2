@@ -1,9 +1,9 @@
+
 """
 Production prediction module for CI/CD workflow failure prediction.
 """
 
 import joblib
-import numpy as np
 import pandas as pd
 from pathlib import Path
 
@@ -16,16 +16,17 @@ MODEL_PATH = PROJECT_DIR / "models" / "cicd_failure_model.joblib"
 
 
 def load_model():
-    """
-    Load the saved model artefact.
-    """
+    """Load the saved model artefact."""
 
-    artifact = joblib.load(MODEL_PATH)
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Model artefact not found: {MODEL_PATH}"
+        )
 
-    return artifact
+    return joblib.load(MODEL_PATH)
 
 
-def predict_failure(input_data):
+def predict_failure(input_data: pd.DataFrame) -> dict:
     """
     Predict whether a CI/CD workflow will fail.
 
@@ -37,8 +38,14 @@ def predict_failure(input_data):
     Returns
     -------
     dict
-        Predicted class and failure probability.
+        Predicted class, failure probability and threshold.
     """
+
+    if not isinstance(input_data, pd.DataFrame):
+        raise TypeError("input_data must be a pandas DataFrame.")
+
+    if len(input_data) != 1:
+        raise ValueError("Exactly one workflow record is expected.")
 
     artifact = load_model()
 
@@ -47,10 +54,10 @@ def predict_failure(input_data):
 
     probabilities = pipeline.predict_proba(input_data)[:, 1]
 
-    predictions = (probabilities >= threshold).astype(int)
+    prediction = int(probabilities[0] >= threshold)
 
     return {
-        "prediction": int(predictions[0]),
+        "prediction": prediction,
         "failure_probability": float(probabilities[0]),
         "threshold": float(threshold)
     }
