@@ -419,6 +419,16 @@ def main():
             str(MODEL_PATH),
             artifact_path="model"
         )
+        # Log and register the trained model with MLflow
+        mlflow.sklearn.log_model(
+        sk_model=model_pipeline,
+        name="cicd_failure_model",
+        registered_model_name="CICD-Failure-Prediction",
+        serialization_format="skops",
+        skops_trusted_types=["sklearn.tree._tree.Tree"]
+        )
+
+        print("Model registered with MLflow.")
 
         print("\nMLflow logging completed.")
         print("Validation F1:", round(validation_f1, 4))

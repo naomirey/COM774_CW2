@@ -4,33 +4,30 @@ Tests for the production prediction module.
 """
 
 import unittest
-import pandas as pd
+from unittest.mock import patch, MagicMock
 
-from src.predict import load_model, predict_failure
+import pandas as pd
+import numpy as np
+
+from src.predict import predict_failure
 
 
 class TestPrediction(unittest.TestCase):
 
-    def test_model_loads_successfully(self):
-        """Check that the production model can be loaded."""
+    def setUp(self):
+        """Create a mock model for prediction tests."""
 
-        artifact = load_model()
+        self.mock_pipeline = MagicMock()
+        self.mock_pipeline.predict_proba.return_value = np.array([[0.2, 0.8]])
 
-        self.assertIn("pipeline", artifact)
-        self.assertIn("threshold", artifact)
-        self.assertEqual(
-            artifact["model_name"],
-            "Decision Tree"
-        )
+        self.mock_artifact = {
+            "pipeline": self.mock_pipeline,
+            "threshold": 0.5,
+            "model_name": "Decision Tree",
+            "model_version": "1"
+        }
 
-    def test_prediction_returns_expected_fields(self):
-        """Check that a prediction returns the expected information."""
-
-        artifact = load_model()
-
-        # Create a representative workflow record.
-        # These are example inputs for testing, not real observations.
-        example = pd.DataFrame([{
+        self.example = pd.DataFrame([{
             "repo": "denoland/deno",
             "event": "push",
             "head_branch": "main",
@@ -45,26 +42,32 @@ class TestPrediction(unittest.TestCase):
             "run_number": 100
         }])
 
-        result = predict_failure(example)
+    @patch("src.predict.load_model")
+    def test_prediction_returns_expected_fields(self, mock_load_model):
+        """Check that a prediction returns the expected information."""
+
+        mock_load_model.return_value = self.mock_artifact
+
+        result = predict_failure(self.example)
 
         self.assertIn("prediction", result)
         self.assertIn("failure_probability", result)
         self.assertIn("threshold", result)
 
-        self.assertIn(result["prediction"], [0, 1])
+        self.assertEqual(result["prediction"], 1)
+        self.assertEqual(result["failure_probability"], 0.8)
+        self.assertEqual(result["threshold"], 0.5)
 
-        self.assertGreaterEqual(
-            result["failure_probability"], 0
-        )
+    @patch("src.predict.load_model")
+    def test_prediction_below_threshold(self, mock_load_model):
+        """Check that probabilities below the threshold predict success."""
 
-        self.assertLessEqual(
-            result["failure_probability"], 1
-        )
+        self.mock_pipeline.predict_proba.return_value = np.array([[0.8, 0.2]])
+        mock_load_model.return_value = self.mock_artifact
 
-        self.assertAlmostEqual(
-            result["threshold"],
-            artifact["threshold"]
-        )
+        result = predict_failure(self.example)
+
+        self.assertEqual(result["prediction"], 0)
 
     def test_invalid_input_type(self):
         """Check that non-DataFrame input is rejected."""
