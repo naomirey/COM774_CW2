@@ -30,8 +30,11 @@ import argparse
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 
-def get_data_path():
+def parse_arguments():
+    """Parse input and output paths for local or Azure ML execution."""
+
     parser = argparse.ArgumentParser()
+
     parser.add_argument(
         "--input-data",
         type=str,
@@ -42,9 +45,15 @@ def get_data_path():
         ),
         help="Path to the raw GitHub Actions CSV dataset."
     )
-    args = parser.parse_args()
-    return Path(args.input_data)
 
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        default=str(PROJECT_DIR / "models"),
+        help="Directory for saving the trained model artefact."
+    )
+
+    return parser.parse_args()
 
 RAW_DATA_PATH = (
     PROJECT_DIR
@@ -354,14 +363,15 @@ def save_model(model_pipeline, threshold):
 # Main training workflow
 
 def main():
+    global RAW_DATA_PATH, MODEL_DIR, MODEL_PATH
 
-    global RAW_DATA_PATH
-    RAW_DATA_PATH = get_data_path()
+    args = parse_arguments()
 
-    # Configure SQLite as the MLflow tracking backend
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    RAW_DATA_PATH = Path(args.input_data)
+    MODEL_DIR = Path(args.output_dir)
+    MODEL_PATH = MODEL_DIR / "cicd_failure_model.joblib"
 
-    # Set up the MLflow experiment
+    # Use Azure ML's managed MLflow tracking connection
     mlflow.set_experiment("CI-CD-Failure-Prediction")
 
     with mlflow.start_run() as run:
