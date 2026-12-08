@@ -24,13 +24,27 @@ from sklearn.preprocessing import (
 )
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.metrics import f1_score
+import argparse
 
-
-# --------------------------------------------------
 # Project paths and configuration
-# --------------------------------------------------
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
+
+def get_data_path():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--input-data",
+        type=str,
+        default=str(
+            PROJECT_DIR
+            / "data"
+            / "github_CICD_pipeline_failures.csv"
+        ),
+        help="Path to the raw GitHub Actions CSV dataset."
+    )
+    args = parser.parse_args()
+    return Path(args.input_data)
+
 
 RAW_DATA_PATH = (
     PROJECT_DIR
@@ -43,9 +57,7 @@ MODEL_DIR = PROJECT_DIR / "models"
 MODEL_PATH = MODEL_DIR / "cicd_failure_model.joblib"
 
 
-# --------------------------------------------------
 # Dataset reconstruction
-# --------------------------------------------------
 
 def load_and_prepare_data():
     """Load the raw dataset and reconstruct the modelling cohort."""
@@ -133,9 +145,8 @@ def load_and_prepare_data():
     return model_df
 
 
-# --------------------------------------------------
+
 # Chronological data splitting
-# --------------------------------------------------
 
 def split_data(model_df):
     """Split records chronologically into training and validation data."""
@@ -190,9 +201,7 @@ def split_data(model_df):
     return X_train, y_train, X_validation, y_validation, features
 
 
-# --------------------------------------------------
 # Preprocessing pipeline
-# --------------------------------------------------
 
 def create_preprocessor():
     """Create the preprocessing transformations used in model development."""
@@ -256,9 +265,8 @@ def create_preprocessor():
     return preprocessor
 
 
-# --------------------------------------------------
+
 # Model training and threshold selection
-# --------------------------------------------------
 
 def train_model(X_train, y_train, X_validation, y_validation):
     """Train the Decision Tree and select its threshold using validation data."""
@@ -323,9 +331,7 @@ def train_model(X_train, y_train, X_validation, y_validation):
     return model_pipeline, best_threshold, float(best_row["f1"])
 
 
-# --------------------------------------------------
 # Save production model artefact
-# --------------------------------------------------
 
 def save_model(model_pipeline, threshold):
     """Save the fitted pipeline and selected threshold."""
@@ -345,12 +351,12 @@ def save_model(model_pipeline, threshold):
     print("Location:", MODEL_PATH)
 
 
-# --------------------------------------------------
 # Main training workflow
-# --------------------------------------------------
-
 
 def main():
+
+    global RAW_DATA_PATH
+    RAW_DATA_PATH = get_data_path()
 
     # Configure SQLite as the MLflow tracking backend
     mlflow.set_tracking_uri("sqlite:///mlflow.db")
@@ -433,11 +439,6 @@ def main():
         print("\nMLflow logging completed.")
         print("Validation F1:", round(validation_f1, 4))
         print("Run ID:", run.info.run_id)
-
-
-if __name__ == "__main__":
-    main()
-
 
 
 if __name__ == "__main__":
