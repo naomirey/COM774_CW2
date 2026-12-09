@@ -436,7 +436,10 @@ def main():
             artifact_path="model"
         )
         # Log and register the trained model with MLflow
-        mlflow.log_artifact(str(MODEL_PATH), artifact_path="model")
+        mlflow.log_artifact(
+            str(MODEL_PATH),
+            artifact_path=f"model-{mlflow.active_run().info.run_id}"
+        )
 
         print("Model artefact logged successfully.")
 
