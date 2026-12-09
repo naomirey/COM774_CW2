@@ -1,0 +1,29 @@
+
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+
+experiment_name: CI-CD-Failure-Prediction
+
+display_name: github-actions-cicd-training
+
+code: .
+
+command: >-
+  python src/train.py
+  --input-data ${{inputs.input_data}}
+  --output-dir ${{outputs.model_output}}
+
+environment: azureml:com774-cicd-training-env:1
+
+compute: azureml:com774-cpu-cluster
+
+inputs:
+  input_data:
+    type: uri_file
+    path: azureml:github-cicd-failures-uri:1
+    mode: ro_mount
+
+outputs:
+  model_output:
+    type: uri_folder
+    mode: upload

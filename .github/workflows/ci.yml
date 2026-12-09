@@ -6,6 +6,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -38,3 +39,29 @@ jobs:
       - name: Verify Azure connection
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: az account show --output table
+
+  train:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Install Azure ML extension
+        run: az extension add --name ml --yes
+
+      - name: Submit Azure ML training job
+        run: |
+          az ml job create \
+            --file jobs/train.yml \
+            --resource-group rg-com774-mlops \
+            --workspace-name com774-mlops-workspace \
+            --query name \
+            --output tsv
