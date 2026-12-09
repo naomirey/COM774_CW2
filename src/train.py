@@ -23,7 +23,17 @@ from sklearn.preprocessing import (
     FunctionTransformer
 )
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.metrics import f1_score
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+
+from sklearn.metrics import (
+    f1_score,
+    precision_score,
+    recall_score,
+    average_precision_score,
+    confusion_matrix,
+    classification_report
+)
 import argparse
 
 # Project paths and configuration
@@ -157,23 +167,26 @@ def load_and_prepare_data():
 
 # Chronological data splitting
 
+
 def split_data(model_df):
-    """Split records chronologically into training and validation data."""
+    """Split records chronologically into training, validation and test data."""
 
     ordered_df = model_df.sort_values(
         by="created_at"
     ).copy()
 
-    train_end = ordered_df["created_at"].quantile(0.60)
-    validation_end = ordered_df["created_at"].quantile(0.80)
+    # Calculate chronological split positions.
+    train_end = int(len(ordered_df) * 0.60)
+    validation_end = int(len(ordered_df) * 0.80)
 
-    train_df = ordered_df[
-        ordered_df["created_at"] < train_end
+    train_df = ordered_df.iloc[:train_end].copy()
+
+    validation_df = ordered_df.iloc[
+        train_end:validation_end
     ].copy()
 
-    validation_df = ordered_df[
-        (ordered_df["created_at"] >= train_end)
-        & (ordered_df["created_at"] < validation_end)
+    test_df = ordered_df.iloc[
+        validation_end:
     ].copy()
 
     features = [
@@ -197,8 +210,11 @@ def split_data(model_df):
     X_validation = validation_df[features].copy()
     y_validation = validation_df["target"].copy()
 
-    # Handle missing branch names consistently
-    for dataset in [X_train, X_validation]:
+    X_test = test_df[features].copy()
+    y_test = test_df["target"].copy()
+
+    # Handle missing branch names consistently.
+    for dataset in [X_train, X_validation, X_test]:
         dataset["head_branch"] = (
             dataset["head_branch"].fillna("Unknown")
         )
@@ -206,8 +222,22 @@ def split_data(model_df):
     print("\nChronological split:")
     print("Training records:", len(X_train))
     print("Validation records:", len(X_validation))
+    print("Test records:", len(X_test))
 
-    return X_train, y_train, X_validation, y_validation, features
+    print("\nFailure rates:")
+    print("Training:", round(y_train.mean() * 100, 2), "%")
+    print("Validation:", round(y_validation.mean() * 100, 2), "%")
+    print("Test:", round(y_test.mean() * 100, 2), "%")
+
+    return (
+        X_train,
+        y_train,
+        X_validation,
+        y_validation,
+        X_test,
+        y_test,
+        features
+    )
 
 
 # Preprocessing pipeline
@@ -277,90 +307,132 @@ def create_preprocessor():
 
 # Model training and threshold selection
 
+
 def train_model(X_train, y_train, X_validation, y_validation):
-    """Train the Decision Tree and select its threshold using validation data."""
+    """Compare candidate models and select the best using validation F1."""
 
-    model_pipeline = Pipeline([
-        ("preprocessor", create_preprocessor()),
-        (
-            "classifier",
-            DecisionTreeClassifier(
-                class_weight="balanced",
-                max_depth=20,
-                min_samples_leaf=10,
-                random_state=42
+    models = {
+        "Decision Tree": DecisionTreeClassifier(
+            class_weight="balanced",
+            max_depth=20,
+            min_samples_leaf=10,
+            random_state=42
+        ),
+
+        "Logistic Regression": LogisticRegression(
+            class_weight="balanced",
+            max_iter=1000,
+            random_state=42
+        ),
+
+        "Random Forest": RandomForestClassifier(
+            n_estimators=100,
+            class_weight="balanced",
+            max_depth=20,
+            min_samples_leaf=10,
+            random_state=42,
+            n_jobs=-1
+        )
+    }
+
+    results = []
+    best_f1 = -1
+    best_model = None
+    best_threshold = 0.5
+    best_model_name = None
+
+    for model_name, classifier in models.items():
+
+        print(f"\nTraining {model_name}...")
+
+        model_pipeline = Pipeline([
+            ("preprocessor", create_preprocessor()),
+            ("classifier", classifier)
+        ])
+
+        model_pipeline.fit(X_train, y_train)
+
+        validation_probabilities = (
+            model_pipeline.predict_proba(X_validation)[:, 1]
+        )
+
+        thresholds = np.unique(validation_probabilities)
+
+        model_best_f1 = -1
+        model_best_threshold = 0.5
+
+        for threshold in thresholds:
+
+            predictions = (
+                validation_probabilities >= threshold
+            ).astype(int)
+
+            score = f1_score(
+                y_validation,
+                predictions,
+                zero_division=0
             )
-        )
-    ])
 
-    print("\nTraining Decision Tree...")
+            if score > model_best_f1:
+                model_best_f1 = score
+                model_best_threshold = float(threshold)
 
-    model_pipeline.fit(X_train, y_train)
-
-    print("Training completed.")
-
-    # Calculate validation failure probabilities
-    validation_probabilities = (
-        model_pipeline.predict_proba(X_validation)[:, 1]
-    )
-
-    # Search for the threshold producing the highest validation F1
-    thresholds = np.unique(validation_probabilities)
-
-    threshold_results = []
-
-    for threshold in thresholds:
-
-        predictions = (
-            validation_probabilities >= threshold
-        ).astype(int)
-
-        score = f1_score(
-            y_validation,
-            predictions,
-            zero_division=0
-        )
-
-        threshold_results.append({
-            "threshold": threshold,
-            "f1": score
+        results.append({
+            "model": model_name,
+            "validation_f1": model_best_f1,
+            "threshold": model_best_threshold
         })
 
-    threshold_df = pd.DataFrame(threshold_results)
+        print(
+            f"{model_name} validation F1: "
+            f"{model_best_f1:.4f}"
+        )
 
-    best_row = threshold_df.loc[
-        threshold_df["f1"].idxmax()
-    ]
+        if model_best_f1 > best_f1:
+            best_f1 = model_best_f1
+            best_model = model_pipeline
+            best_threshold = model_best_threshold
+            best_model_name = model_name
 
-    best_threshold = float(best_row["threshold"])
+    results_df = pd.DataFrame(results)
 
-    print("\nBest validation threshold:", round(best_threshold, 4))
-    print("Validation F1:", round(best_row["f1"], 4))
+    print("\nModel comparison:")
+    print(results_df.to_string(index=False))
 
-    return model_pipeline, best_threshold, float(best_row["f1"])
+    print("\nSelected model:", best_model_name)
+    print("Selected threshold:", round(best_threshold, 4))
+    print("Selected validation F1:", round(best_f1, 4))
+
+    return (
+        best_model,
+        best_threshold,
+        float(best_f1),
+        best_model_name,
+        results_df
+    )
 
 
 # Save production model artefact
 
-def save_model(model_pipeline, threshold):
-    """Save the fitted pipeline and selected threshold."""
+def save_model(model_pipeline, threshold, model_name):
+    """Save the selected fitted model and classification threshold."""
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
     model_artifact = {
         "pipeline": model_pipeline,
         "threshold": float(threshold),
-        "model_name": "Decision Tree",
-        "model_version": "1.0"
+        "model_name": model_name,
+        "model_version": "2.0"
     }
 
     joblib.dump(model_artifact, MODEL_PATH)
 
     print("\nProduction model artefact saved.")
+    print("Model:", model_name)
     print("Location:", MODEL_PATH)
-
-
 # Main training workflow
+
 
 def main():
     global RAW_DATA_PATH, MODEL_DIR, MODEL_PATH
@@ -381,33 +453,35 @@ def main():
         # Reconstruct the modelling dataset
         model_df = load_and_prepare_data()
 
-        # Create chronological training and validation sets
+        # Create chronological training, validation and test sets
         (
             X_train,
             y_train,
             X_validation,
             y_validation,
+            X_test,
+            y_test,
             features
         ) = split_data(model_df)
 
-        # Record model configuration
+        # Record experiment configuration
         mlflow.log_params({
-            "model_type": "DecisionTreeClassifier",
-            "max_depth": 20,
-            "min_samples_leaf": 10,
-            "class_weight": "balanced",
-            "random_state": 42,
             "split_strategy": "chronological",
             "training_records": len(X_train),
             "validation_records": len(X_validation),
-            "feature_count": len(features)
+            "test_records": len(X_test),
+            "feature_count": len(features),
+            "candidate_models": "Decision Tree, Logistic Regression, Random Forest",
+            "random_state": 42
         })
 
-        # Train the model and optimise its threshold
+        # Compare candidate models using training and validation data
         (
             model_pipeline,
             threshold,
-            validation_f1
+            validation_f1,
+            model_name,
+            comparison_results
         ) = train_model(
             X_train,
             y_train,
@@ -415,37 +489,86 @@ def main():
             y_validation
         )
 
-        # Save the production model
-        save_model(model_pipeline, threshold)
+        # Save the selected model
+        save_model(model_pipeline, threshold, model_name)
 
-        # Record the selected threshold
-        mlflow.log_param(
-            "selected_threshold",
-            threshold
+        # Record selected model and comparison results
+        mlflow.log_param("selected_model", model_name)
+
+        for _, row in comparison_results.iterrows():
+            mlflow.log_metric(
+                f"validation_f1_{row['model'].lower().replace(' ', '_')}",
+                float(row["validation_f1"])
+            )
+
+        mlflow.log_metric("validation_f1", validation_f1)
+        mlflow.log_metric("selected_threshold", threshold)
+
+        # Evaluate the selected model once on the independent test set
+        test_probabilities = (
+            model_pipeline.predict_proba(X_test)[:, 1]
         )
 
-        # Record validation performance
-        mlflow.log_metric(
-            "validation_f1",
-            validation_f1
+        test_predictions = (
+            test_probabilities >= threshold
+        ).astype(int)
+
+        test_precision = precision_score(
+            y_test, test_predictions, zero_division=0
         )
 
-        # Record the model artefact in MLflow
+        test_recall = recall_score(
+            y_test, test_predictions, zero_division=0
+        )
+
+        test_f1 = f1_score(
+            y_test, test_predictions, zero_division=0
+        )
+
+        test_pr_auc = average_precision_score(
+            y_test, test_probabilities
+        )
+
+        test_confusion_matrix = confusion_matrix(
+            y_test, test_predictions
+        )
+
+        print("\nIndependent test-set results:")
+        print("Precision:", round(test_precision, 4))
+        print("Recall:", round(test_recall, 4))
+        print("F1:", round(test_f1, 4))
+        print("PR-AUC:", round(test_pr_auc, 4))
+        print("\nConfusion matrix:")
+        print(test_confusion_matrix)
+
+        print("\nClassification report:")
+        print(classification_report(
+            y_test,
+            test_predictions,
+            zero_division=0
+        ))
+
+        # Record independent test-set metrics
+        mlflow.log_metrics({
+            "test_precision": test_precision,
+            "test_recall": test_recall,
+            "test_f1": test_f1,
+            "test_pr_auc": test_pr_auc
+        })
+
+        # Save the model artefact to MLflow
         mlflow.log_artifact(
             str(MODEL_PATH),
-            artifact_path="model"
-        )
-        # Log and register the trained model with MLflow
-        mlflow.log_artifact(
-            str(MODEL_PATH),
-            artifact_path=f"model-{mlflow.active_run().info.run_id}"
+            artifact_path=f"model-{run.info.run_id}"
         )
 
-        print("Model artefact logged successfully.")
+        print("\nModel artefact logged successfully.")
+        print("Selected model:", model_name)
+        print("Validation F1:", round(validation_f1, 4))
+        print("Test F1:", round(test_f1, 4))
+        print("Run ID:", run.info.run_id)
 
         print("\nMLflow logging completed.")
-        print("Validation F1:", round(validation_f1, 4))
-        print("Run ID:", run.info.run_id)
 
 
 if __name__ == "__main__":

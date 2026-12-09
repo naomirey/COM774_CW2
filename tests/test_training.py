@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pandas as pd
 import numpy as np
+import joblib
 
 from src import train
 
@@ -18,9 +19,8 @@ class TestTrainingPipeline(unittest.TestCase):
 
     """Tests for the model training workflow."""
 
-    
     def test_split_data_preserves_chronological_order(self):
-        """Check that training data precedes validation data."""
+        """Check that the 60/20/20 split preserves chronological order."""
 
         dates = pd.date_range(
             start="2025-01-01",
@@ -50,30 +50,45 @@ class TestTrainingPipeline(unittest.TestCase):
             y_train,
             X_validation,
             y_validation,
+            X_test,
+            y_test,
             features
         ) = train.split_data(model_df)
 
-        # Check that both datasets contain records
+        # Check that all three datasets contain records
         self.assertGreater(len(X_train), 0)
         self.assertGreater(len(X_validation), 0)
+        self.assertGreater(len(X_test), 0)
 
-        # Check that training records precede validation records
+        # Check the expected 60/20/20 split
+        self.assertEqual(len(X_train), 6)
+        self.assertEqual(len(X_validation), 2)
+        self.assertEqual(len(X_test), 2)
+
+        # Check chronological ordering
         self.assertLess(
             model_df.loc[X_train.index, "created_at"].max(),
             model_df.loc[X_validation.index, "created_at"].min()
         )
 
-        # Check that the expected features are returned
+        self.assertLess(
+            model_df.loc[X_validation.index, "created_at"].max(),
+            model_df.loc[X_test.index, "created_at"].min()
+        )
+
+        # Check the expected features
         self.assertEqual(len(features), 12)
         self.assertEqual(list(X_train.columns), features)
+        self.assertEqual(list(X_validation.columns), features)
+        self.assertEqual(list(X_test.columns), features)
 
         # Check that target values are binary
         self.assertTrue(set(y_train.unique()).issubset({0, 1}))
         self.assertTrue(set(y_validation.unique()).issubset({0, 1}))
+        self.assertTrue(set(y_test.unique()).issubset({0, 1}))
 
-    
     def test_train_model_fits_pipeline_and_selects_threshold(self):
-        """Check that training produces a fitted model and valid threshold."""
+        """Check that candidate models are trained and compared."""
 
         X_train = pd.DataFrame({
             "repo": ["repo/a", "repo/b", "repo/a", "repo/b",
@@ -97,31 +112,46 @@ class TestTrainingPipeline(unittest.TestCase):
         X_validation = X_train.iloc[:4].copy()
         y_validation = pd.Series([0, 1, 0, 1])
 
-        model_pipeline, threshold, validation_f1 = train.train_model(
+        (
+            model_pipeline,
+            threshold,
+            validation_f1,
+            model_name,
+            comparison
+        ) = train.train_model(
             X_train,
             y_train,
             X_validation,
             y_validation
         )
 
-        # Check that the model is fitted and produces probabilities
+        # Check that the selected model is fitted
         probabilities = model_pipeline.predict_proba(X_validation)
 
         self.assertEqual(probabilities.shape, (4, 2))
         self.assertTrue(np.all(np.isfinite(probabilities)))
 
-        # Check threshold and F1 score
+        # Check threshold and validation F1
         self.assertGreaterEqual(threshold, 0)
         self.assertLessEqual(threshold, 1)
         self.assertGreaterEqual(validation_f1, 0)
         self.assertLessEqual(validation_f1, 1)
 
+        # Check that a model was selected
+        self.assertIn(
+            model_name,
+            ["Decision Tree", "Logistic Regression", "Random Forest"]
+        )
+
+        # Check that all three candidate models were compared
+        self.assertIsInstance(comparison, pd.DataFrame)
+        self.assertEqual(len(comparison), 3)
+        self.assertIn("model", comparison.columns)
+        self.assertIn("validation_f1", comparison.columns)
+        self.assertIn("threshold", comparison.columns)
 
     def test_save_model_creates_loadable_artifact(self):
         """Check that a trained model can be saved and reloaded."""
-
-        from unittest.mock import patch
-        import joblib
 
         model_pipeline = train.Pipeline([
             ("classifier", train.DecisionTreeClassifier(random_state=42))
@@ -138,7 +168,11 @@ class TestTrainingPipeline(unittest.TestCase):
             with patch.object(train, "MODEL_DIR", Path(temp_dir)):
                 with patch.object(train, "MODEL_PATH", temporary_model_path):
 
-                    train.save_model(model_pipeline, 0.5)
+                    train.save_model(
+                        model_pipeline,
+                        0.5,
+                        "Decision Tree"
+                    )
 
                     self.assertTrue(temporary_model_path.exists())
 
@@ -147,7 +181,7 @@ class TestTrainingPipeline(unittest.TestCase):
                     self.assertIn("pipeline", artifact)
                     self.assertEqual(artifact["threshold"], 0.5)
                     self.assertEqual(artifact["model_name"], "Decision Tree")
-                    self.assertEqual(artifact["model_version"], "1.0")
+                    self.assertEqual(artifact["model_version"], "2.0")
 
                     predictions = artifact["pipeline"].predict(
                         pd.DataFrame({"feature": [2, 3]})
