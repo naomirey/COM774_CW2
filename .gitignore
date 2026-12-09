@@ -45,3 +45,18 @@ mlflow.db
 mlflow.db-shm
 mlflow.db-wal
 mlartifacts/
+
+# Generated Locust test results
+locust-results*.csv
+
+# Test output
+test-output.txt
+
+# Azure ML job outputs
+azure_job_output/
+
+# Dataset and generated reports
+data/
+
+# Locust results
+locust-results*.csv

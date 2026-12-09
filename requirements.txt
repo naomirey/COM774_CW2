@@ -6,3 +6,5 @@ joblib
 jupyter
 ipykernel
 mlflow
+locust
+spicy
