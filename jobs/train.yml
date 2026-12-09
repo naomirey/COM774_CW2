@@ -6,7 +6,7 @@ experiment_name: CI-CD-Failure-Prediction
 
 display_name: github-actions-cicd-training
 
-code: .
+code: ..
 
 command: >-
   python src/train.py
