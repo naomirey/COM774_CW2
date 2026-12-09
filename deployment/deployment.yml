@@ -1,0 +1,15 @@
+
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineDeployment.schema.json
+
+name: blue
+endpoint_name: com774-cicd-endpoint
+
+model: azureml:CICD-Failure-Prediction:1
+environment: azureml:com774-cicd-inference-env:1
+
+code_configuration:
+  code: .
+  scoring_script: score.py
+
+instance_type: Standard_DS2_v2
+instance_count: 1

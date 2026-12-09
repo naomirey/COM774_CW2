@@ -1,0 +1,18 @@
+{
+    "data": [
+        {
+            "repo": "home-assistant/core",
+            "event": "push",
+            "head_branch": "dev",
+            "additions": 73,
+            "deletions": 14,
+            "code_churn": 87,
+            "files_modified": 9,
+            "msg_len": 37,
+            "num_parents": 1.0,
+            "is_merge": false,
+            "time_since_last_commit": 7880.0,
+            "run_number": 7006.0
+        }
+    ]
+}

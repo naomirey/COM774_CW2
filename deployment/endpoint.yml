@@ -1,0 +1,8 @@
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineEndpoint.schema.json
+
+name: com774-cicd-endpoint
+description: CI/CD workflow failure prediction endpoint
+auth_mode: key
+
+identity:
+  type: system_assigned
